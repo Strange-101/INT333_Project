@@ -1,0 +1,10 @@
+---
+nagios_admin_user: nagiosadmin
+nagios_port: 8080
+nagios_htpasswd_file: /etc/nagios4/htpasswd.users
+nagios_config_dir: /etc/nagios4
+nagios_objects_dir: /etc/nagios4/objects
+nagios_confd_dir: /etc/nagios4/conf.d
+nagios_plugins_dir: /usr/lib/nagios/plugins
+portfolio_check_url: "http://127.0.0.1/"
+portfolio_expected_string: "Kunal Mahore"

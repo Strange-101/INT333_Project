@@ -1,0 +1,65 @@
+# Managed by Ansible - Portfolio & Nginx Monitoring Configuration
+# Monitors:
+#   1. Host Availability (portfolio-server)
+#   2. Portfolio HTTP Availability (port 80)
+#   3. Portfolio Content Verification (checks expected HTML title/author string)
+#   4. Nginx Service Process Check (at least 1 nginx process running)
+# Note: CPU, Memory, and Disk checks are intentionally NOT defined here.
+
+define command {
+    command_name    check_portfolio_http
+    command_line    {{ nagios_plugins_dir }}/check_http -I $HOSTADDRESS$ -p $ARG1$ -u $ARG2$
+}
+
+define command {
+    command_name    check_portfolio_content
+    command_line    {{ nagios_plugins_dir }}/check_http -I $HOSTADDRESS$ -p $ARG1$ -u $ARG2$ -s "$ARG3$"
+}
+
+define command {
+    command_name    check_nginx_procs
+    command_line    {{ nagios_plugins_dir }}/check_procs -c 1: -C nginx
+}
+
+define host {
+    use                     linux-server
+    host_name               portfolio-server
+    alias                   Portfolio Web Server (EC2)
+    address                 127.0.0.1
+    check_interval          1
+    retry_interval          1
+    max_check_attempts      2
+}
+
+# Check 1: Website HTTP availability
+define service {
+    use                     generic-service
+    host_name               portfolio-server
+    service_description     Portfolio HTTP Availability
+    check_command           check_portfolio_http!80!/
+    check_interval          1
+    retry_interval          1
+    max_check_attempts      2
+}
+
+# Check 2: Website content verification
+define service {
+    use                     generic-service
+    host_name               portfolio-server
+    service_description     Portfolio Content Check
+    check_command           check_portfolio_content!80!/!{{ portfolio_expected_string }}
+    check_interval          1
+    retry_interval          1
+    max_check_attempts      2
+}
+
+# Check 3: Nginx service running
+define service {
+    use                     generic-service
+    host_name               portfolio-server
+    service_description     Nginx Service
+    check_command           check_nginx_procs
+    check_interval          1
+    retry_interval          1
+    max_check_attempts      2
+}

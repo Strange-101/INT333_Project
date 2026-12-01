@@ -1,0 +1,7 @@
+---
+portfolio_client_dir: "{{ (playbook_dir + '/../../portfolio/client') | realpath }}"
+portfolio_dist_dir: "{{ portfolio_client_dir }}/dist"
+portfolio_vite_base_path: "/"
+portfolio_web_root: "/var/www/portfolio"
+portfolio_web_owner: "www-data"
+portfolio_web_group: "www-data"

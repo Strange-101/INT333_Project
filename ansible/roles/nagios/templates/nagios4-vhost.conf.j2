@@ -1,0 +1,11 @@
+# Managed by Ansible - Dedicated VirtualHost for Nagios Core on port {{ nagios_port }}
+<VirtualHost *:{{ nagios_port }}>
+    ServerAdmin webmaster@localhost
+    DocumentRoot /usr/share/nagios4/htdocs
+
+    # Redirect root http://<EC2_IP>:{{ nagios_port }}/ directly to /nagios4/
+    RedirectMatch ^/$ /nagios4/
+
+    ErrorLog ${APACHE_LOG_DIR}/nagios-error.log
+    CustomLog ${APACHE_LOG_DIR}/nagios-access.log combined
+</VirtualHost>

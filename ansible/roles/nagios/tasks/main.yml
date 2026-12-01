@@ -1,0 +1,141 @@
+---
+- name: Validate that nagios_admin_password is configured securely
+  ansible.builtin.assert:
+    that:
+      - nagios_admin_password is defined
+      - nagios_admin_password | length >= 10
+      - nagios_admin_password != "CHANGE_ME_STRONG_PASSWORD"
+    fail_msg: >-
+      Please set a strong nagios_admin_password (at least 10 characters) in
+      ansible/group_vars/all.yml (copy from group_vars/all.yml.example).
+
+- name: Ensure /etc/apache2 directory exists before package install
+  ansible.builtin.file:
+    path: /etc/apache2
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure Apache2 to listen on Nagios port before installing Apache2
+  ansible.builtin.template:
+    src: ports.conf.j2
+    dest: /etc/apache2/ports.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Apache2
+
+- name: Install Nagios Core, plugins, and Apache2
+  ansible.builtin.apt:
+    name:
+      - apache2
+      - apache2-utils
+      - nagios4
+      - nagios4-cgi
+      - nagios4-common
+      - monitoring-plugins
+      - monitoring-plugins-basic
+    state: present
+    dpkg_options: "force-confdef,force-confold"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+
+- name: Enable Apache2 CGI module for Nagios web interface
+  ansible.builtin.command: a2enmod cgi
+  args:
+    creates: /etc/apache2/mods-enabled/cgi.load
+  notify: Restart Apache2
+
+- name: Enable Apache2 Nagios4 CGI configuration
+  ansible.builtin.command: a2enconf nagios4-cgi
+  args:
+    creates: /etc/apache2/conf-enabled/nagios4-cgi.conf
+  notify: Reload Apache2
+
+- name: Disable default Apache2 port 80 VirtualHost
+  ansible.builtin.command: a2dissite 000-default
+  args:
+    removes: /etc/apache2/sites-enabled/000-default.conf
+  notify: Reload Apache2
+
+- name: Deploy dedicated Nagios VirtualHost on port {{ nagios_port }}
+  ansible.builtin.template:
+    src: nagios4-vhost.conf.j2
+    dest: /etc/apache2/sites-available/nagios4.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload Apache2
+
+- name: Enable dedicated Nagios VirtualHost
+  ansible.builtin.command: a2ensite nagios4
+  args:
+    creates: /etc/apache2/sites-enabled/nagios4.conf
+  notify: Reload Apache2
+
+- name: Deploy authenticated Apache configuration for Nagios4 CGI
+  ansible.builtin.template:
+    src: nagios4-apache.conf.j2
+    dest: /etc/apache2/conf-available/nagios4-cgi.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload Apache2
+
+- name: Enable authentication in Nagios4 CGI configuration
+  ansible.builtin.lineinfile:
+    path: /etc/nagios4/cgi.cfg
+    regexp: "^use_authentication="
+    line: "use_authentication=1"
+  notify: Reload Nagios4
+
+- name: Deploy portfolio and Nginx monitoring checks configuration
+  ansible.builtin.template:
+    src: portfolio-monitoring.cfg.j2
+    dest: "{{ nagios_confd_dir }}/portfolio-monitoring.cfg"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload Nagios4
+
+- name: Check if Nagios web admin credentials already match
+  ansible.builtin.command:
+    cmd: "htpasswd -v -b {{ nagios_htpasswd_file }} {{ nagios_admin_user }} {{ nagios_admin_password }}"
+  register: htpasswd_check
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Create or update Nagios web admin htpasswd file
+  ansible.builtin.command:
+    cmd: "htpasswd -cbB {{ nagios_htpasswd_file }} {{ nagios_admin_user }} {{ nagios_admin_password }}"
+  when: htpasswd_check.rc != 0
+  no_log: true
+
+- name: Secure Nagios htpasswd file permissions
+  ansible.builtin.file:
+    path: "{{ nagios_htpasswd_file }}"
+    owner: root
+    group: www-data
+    mode: "0640"
+
+- name: Validate Apache2 configuration syntax
+  ansible.builtin.command: apache2ctl configtest
+  changed_when: false
+
+- name: Validate Nagios4 configuration syntax
+  ansible.builtin.command: nagios4 -v /etc/nagios4/nagios.cfg
+  changed_when: false
+
+- name: Ensure Nagios4 service is started and enabled at boot
+  ansible.builtin.systemd_service:
+    name: nagios4
+    state: started
+    enabled: true
+
+- name: Ensure Apache2 service is started and enabled at boot
+  ansible.builtin.systemd_service:
+    name: apache2
+    state: started
+    enabled: true

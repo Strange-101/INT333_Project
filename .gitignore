@@ -1,0 +1,49 @@
+# ================================
+# Terraform
+# ================================
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+!terraform.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# ================================
+# Ansible & SSH Keys / Secrets
+# ================================
+*.retry
+ansible/inventory/hosts.ini
+ansible/group_vars/all.yml
+ansible/group_vars/vault.yml
+*.pem
+*.key
+*.ppk
+id_rsa*
+id_ed25519*
+.vault_pass*
+
+# ================================
+# Node / Vite Build Artifacts
+# ================================
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# ================================
+# Logs & OS / Editor Files
+# ================================
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.sw?

@@ -1,0 +1,25 @@
+# Copy this file to terraform.tfvars and fill in your real values:
+#   cp terraform.tfvars.example terraform.tfvars
+# NEVER commit terraform.tfvars to Git.
+
+# AWS region closest to you (e.g., ap-south-1 for Mumbai, us-east-1 for N. Virginia)
+aws_region = "ap-south-1"
+
+# Project name prefix for AWS resource tags
+project_name = "devops-portfolio"
+
+# Free-tier / low-cost instance type
+instance_type = "t3.micro"
+
+# Replace with your actual public IPv4 address followed by /32
+# Find yours using: curl -s https://checkip.amazonaws.com
+my_ip_cidr = "YOUR_PUBLIC_IP/32"
+
+# Path to your existing SSH public key
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Port for Nagios web interface (restricted to my_ip_cidr)
+nagios_port = 8080
+
+# Root EBS disk size in GB
+root_volume_size_gb = 16

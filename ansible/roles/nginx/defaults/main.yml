@@ -1,0 +1,5 @@
+---
+nginx_site_name: portfolio
+nginx_web_root: /var/www/portfolio
+nginx_listen_port: 80
+nginx_server_name: "_"

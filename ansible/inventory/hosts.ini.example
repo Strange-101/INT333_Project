@@ -1,0 +1,6 @@
+# Copy this file to hosts.ini and replace the IP with your Terraform output:
+#   cp hosts.ini.example hosts.ini
+# NEVER commit hosts.ini if you keep private IPs/paths specific to your machine.
+
+[webservers]
+portfolio-ec2 ansible_host=YOUR_EC2_PUBLIC_IP ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/id_ed25519
