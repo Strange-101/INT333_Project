@@ -1,0 +1,381 @@
+---
+- name: Provision, deploy portfolio, and configure Nagios Core monitoring
+  hosts: webservers
+  become: true
+  vars_files:
+    - vars.yml
+
+  vars:
+    nginx_site_name: portfolio
+    nginx_web_root: /var/www/portfolio
+    nginx_listen_port: 80
+    nginx_server_name: "_"
+    portfolio_dir: "{{ (playbook_dir + '/../portfolio') | realpath }}"
+    portfolio_dist_dir: "{{ portfolio_dir }}/dist"
+    portfolio_vite_base_path: "/"
+    portfolio_web_owner: "www-data"
+    portfolio_web_group: "www-data"
+    nagios_htpasswd_file: /etc/nagios4/htpasswd.users
+    nagios_confd_dir: /etc/nagios4/conf.d
+    nagios_plugins_dir: /usr/lib/nagios/plugins
+    portfolio_expected_string: "Kunal Mahore"
+
+  handlers:
+    - name: Reload Nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+
+    - name: Reload Apache2
+      ansible.builtin.systemd_service:
+        name: apache2
+        state: reloaded
+
+    - name: Restart Apache2
+      ansible.builtin.systemd_service:
+        name: apache2
+        state: restarted
+
+    - name: Reload Nagios4
+      ansible.builtin.shell: nagios4 -v /etc/nagios4/nagios.cfg && systemctl reload nagios4
+      changed_when: true
+
+  tasks:
+    # ==========================================================================
+    # 1. Common System Utilities (--tags common)
+    # ==========================================================================
+    - name: Update apt package cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      tags: [common]
+
+    - name: Install essential system utilities
+      ansible.builtin.apt:
+        name:
+          - curl
+          - ca-certificates
+          - rsync
+          - unzip
+        state: present
+      tags: [common]
+
+    # ==========================================================================
+    # 2. Nginx Web Server (--tags nginx)
+    # ==========================================================================
+    - name: Install Nginx web server
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+      tags: [nginx]
+
+    - name: Create portfolio web root directory
+      ansible.builtin.file:
+        path: "{{ nginx_web_root }}"
+        state: directory
+        owner: "{{ portfolio_web_owner }}"
+        group: "{{ portfolio_web_group }}"
+        mode: "0755"
+      tags: [nginx]
+
+    - name: Remove default Nginx site symlink
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload Nginx
+      tags: [nginx]
+
+    - name: Deploy portfolio Nginx virtual host configuration
+      ansible.builtin.copy:
+        content: |
+          server {
+              listen {{ nginx_listen_port }} default_server;
+              listen [::]:{{ nginx_listen_port }} default_server;
+
+              server_name {{ nginx_server_name }};
+
+              root {{ nginx_web_root }};
+              index index.html;
+
+              # Basic security headers
+              add_header X-Content-Type-Options "nosniff" always;
+              add_header X-Frame-Options "SAMEORIGIN" always;
+
+              # Cache Vite hashed assets safely
+              location /assets/ {
+                  expires 30d;
+                  add_header Cache-Control "public, immutable";
+                  try_files $uri =404;
+              }
+
+              # Serve portfolio files and support React SPA fallback routing
+              location / {
+                  try_files $uri $uri/ /index.html;
+              }
+
+              access_log /var/log/nginx/{{ nginx_site_name }}.access.log;
+              error_log  /var/log/nginx/{{ nginx_site_name }}.error.log;
+          }
+        dest: "/etc/nginx/sites-available/{{ nginx_site_name }}.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload Nginx
+      tags: [nginx]
+
+    - name: Enable portfolio Nginx virtual host
+      ansible.builtin.file:
+        src: "/etc/nginx/sites-available/{{ nginx_site_name }}.conf"
+        dest: "/etc/nginx/sites-enabled/{{ nginx_site_name }}.conf"
+        state: link
+      notify: Reload Nginx
+      tags: [nginx]
+
+    - name: Validate Nginx configuration syntax
+      ansible.builtin.command: nginx -t
+      changed_when: false
+      tags: [nginx]
+
+    - name: Ensure Nginx is started and enabled at boot
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: started
+        enabled: true
+      tags: [nginx]
+
+    # ==========================================================================
+    # 3. Local Vite Build & Portfolio Deployment (--tags portfolio)
+    # ==========================================================================
+    - name: Install portfolio frontend dependencies from lockfile (localhost)
+      ansible.builtin.command:
+        cmd: npm ci
+        chdir: "{{ portfolio_dir }}"
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      environment:
+        PATH: "{{ lookup('env', 'PATH') }}:{{ lookup('env', 'HOME') }}/.local/share/fnm/aliases/default/bin"
+      tags: [portfolio]
+
+    - name: Build React portfolio production bundle with Vite (localhost)
+      ansible.builtin.command:
+        cmd: npm run build
+        chdir: "{{ portfolio_dir }}"
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      environment:
+        PATH: "{{ lookup('env', 'PATH') }}:{{ lookup('env', 'HOME') }}/.local/share/fnm/aliases/default/bin"
+        VITE_BASE_PATH: "{{ portfolio_vite_base_path }}"
+      tags: [portfolio]
+
+    - name: Verify local dist/index.html was generated
+      ansible.builtin.stat:
+        path: "{{ portfolio_dist_dir }}/index.html"
+      delegate_to: localhost
+      become: false
+      run_once: true
+      register: dist_index
+      tags: [portfolio]
+
+    - name: Fail if dist/index.html is missing after build
+      ansible.builtin.fail:
+        msg: "Build failed: {{ portfolio_dist_dir }}/index.html not found."
+      when: not dist_index.stat.exists
+      tags: [portfolio]
+
+    - name: Ensure Nginx web root exists on EC2
+      ansible.builtin.file:
+        path: "{{ nginx_web_root }}"
+        state: directory
+        owner: "{{ portfolio_web_owner }}"
+        group: "{{ portfolio_web_group }}"
+        mode: "0755"
+      tags: [portfolio]
+
+    - name: Sync production dist/ files to EC2 web root
+      ansible.posix.synchronize:
+        src: "{{ portfolio_dist_dir }}/"
+        dest: "{{ nginx_web_root }}/"
+        archive: false
+        recursive: true
+        links: true
+        delete: true
+        checksum: true
+        rsync_opts:
+          - "--chown={{ portfolio_web_owner }}:{{ portfolio_web_group }}"
+          - "--chmod=D755,F644"
+          - "--omit-dir-times"
+      tags: [portfolio]
+
+    - name: Ensure Nginx is running to serve deployed portfolio
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: started
+        enabled: true
+      tags: [portfolio]
+
+    # ==========================================================================
+    # 4. Nagios Core 4 & Apache2 Monitoring (--tags nagios)
+    # ==========================================================================
+    - name: Validate that nagios_admin_password is configured securely
+      ansible.builtin.assert:
+        that:
+          - nagios_admin_password is defined
+          - nagios_admin_password | length >= 10
+          - nagios_admin_password != "CHANGE_ME_STRONG_PASSWORD"
+        fail_msg: >-
+          Please set a strong nagios_admin_password (at least 10 characters) in
+          ansible/vars.yml (copy from vars.yml.example).
+      tags: [nagios]
+
+    - name: Ensure /etc/apache2 directory exists before package install
+      ansible.builtin.file:
+        path: /etc/apache2
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      tags: [nagios]
+
+    - name: Configure Apache2 to listen on Nagios port before installing Apache2
+      ansible.builtin.copy:
+        content: "Listen {{ nagios_port }}\n"
+        dest: /etc/apache2/ports.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Apache2
+      tags: [nagios]
+
+    - name: Install Nagios Core, plugins, and Apache2
+      ansible.builtin.apt:
+        name:
+          - apache2
+          - apache2-utils
+          - nagios4
+          - nagios4-cgi
+          - nagios4-common
+          - monitoring-plugins
+          - monitoring-plugins-basic
+        state: present
+        dpkg_options: "force-confdef,force-confold"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      tags: [nagios]
+
+    - name: Enable Apache2 CGI module for Nagios web interface
+      ansible.builtin.command: a2enmod cgi
+      args:
+        creates: /etc/apache2/mods-enabled/cgi.load
+      notify: Restart Apache2
+      tags: [nagios]
+
+    - name: Enable Apache2 Nagios4 CGI configuration
+      ansible.builtin.command: a2enconf nagios4-cgi
+      args:
+        creates: /etc/apache2/conf-enabled/nagios4-cgi.conf
+      notify: Reload Apache2
+      tags: [nagios]
+
+    - name: Disable default Apache2 port 80 VirtualHost
+      ansible.builtin.command: a2dissite 000-default
+      args:
+        removes: /etc/apache2/sites-enabled/000-default.conf
+      notify: Reload Apache2
+      tags: [nagios]
+
+    - name: Deploy dedicated Nagios VirtualHost on port {{ nagios_port }}
+      ansible.builtin.template:
+        src: nagios/nagios4-vhost.conf.j2
+        dest: /etc/apache2/sites-available/nagios4.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload Apache2
+      tags: [nagios]
+
+    - name: Enable dedicated Nagios VirtualHost
+      ansible.builtin.command: a2ensite nagios4
+      args:
+        creates: /etc/apache2/sites-enabled/nagios4.conf
+      notify: Reload Apache2
+      tags: [nagios]
+
+    - name: Deploy authenticated Apache configuration for Nagios4 CGI
+      ansible.builtin.template:
+        src: nagios/nagios4-apache.conf.j2
+        dest: /etc/apache2/conf-available/nagios4-cgi.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload Apache2
+      tags: [nagios]
+
+    - name: Enable authentication in Nagios4 CGI configuration
+      ansible.builtin.lineinfile:
+        path: /etc/nagios4/cgi.cfg
+        regexp: "^use_authentication="
+        line: "use_authentication=1"
+      notify: Reload Nagios4
+      tags: [nagios]
+
+    - name: Deploy portfolio and Nginx monitoring checks configuration
+      ansible.builtin.template:
+        src: nagios/portfolio-monitoring.cfg.j2
+        dest: "{{ nagios_confd_dir }}/portfolio-monitoring.cfg"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload Nagios4
+      tags: [nagios]
+
+    - name: Check if Nagios web admin credentials already match
+      ansible.builtin.command:
+        cmd: "htpasswd -v -b {{ nagios_htpasswd_file }} {{ nagios_admin_user }} {{ nagios_admin_password }}"
+      register: htpasswd_check
+      changed_when: false
+      failed_when: false
+      no_log: true
+      tags: [nagios]
+
+    - name: Create or update Nagios web admin htpasswd file
+      ansible.builtin.command:
+        cmd: "htpasswd -cbB {{ nagios_htpasswd_file }} {{ nagios_admin_user }} {{ nagios_admin_password }}"
+      when: htpasswd_check.rc != 0
+      no_log: true
+      tags: [nagios]
+
+    - name: Secure Nagios htpasswd file permissions
+      ansible.builtin.file:
+        path: "{{ nagios_htpasswd_file }}"
+        owner: root
+        group: www-data
+        mode: "0640"
+      tags: [nagios]
+
+    - name: Validate Apache2 configuration syntax
+      ansible.builtin.command: apache2ctl configtest
+      changed_when: false
+      tags: [nagios]
+
+    - name: Validate Nagios4 configuration syntax
+      ansible.builtin.command: nagios4 -v /etc/nagios4/nagios.cfg
+      changed_when: false
+      tags: [nagios]
+
+    - name: Ensure Nagios4 service is started and enabled at boot
+      ansible.builtin.systemd_service:
+        name: nagios4
+        state: started
+        enabled: true
+      tags: [nagios]
+
+    - name: Ensure Apache2 service is started and enabled at boot
+      ansible.builtin.systemd_service:
+        name: apache2
+        state: started
+        enabled: true
+      tags: [nagios]

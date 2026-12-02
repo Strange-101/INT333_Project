@@ -1,7 +1,0 @@
-# Copy this file to all.yml and set a strong Nagios admin password:
-#   cp all.yml.example all.yml
-# NEVER commit all.yml to Git.
-
-nagios_admin_user: nagiosadmin
-nagios_admin_password: "CHANGE_ME_STRONG_PASSWORD"
-nagios_port: 8080

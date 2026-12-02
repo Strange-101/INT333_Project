@@ -7,7 +7,7 @@ A working DevOps project demonstrating **Infrastructure as Code (Terraform)**, *
 ## Architecture Overview
 
 ```text
-Local Portfolio Source (portfolio/client/)
+Local Portfolio Source (portfolio/)
         │
         ▼  [Ansible local build: npm ci && VITE_BASE_PATH=/ npm run build]
 Production dist/ Bundle
@@ -23,8 +23,8 @@ AWS EC2 Ubuntu 24.04 LTS (provisioned by Terraform)
 ```
 
 ### Key Architectural Decisions
-* **Local Vite build (`delegate_to: localhost`):** Ansible builds `portfolio/client/dist/` locally and transfers only static production assets via `rsync`, avoiding installing Node.js on the production EC2 server.
-* **Configurable Vite `base` path:** [portfolio/client/vite.config.js](portfolio/client/vite.config.js) uses `process.env.VITE_BASE_PATH || '/WEB_PORTFOLIO/'`, keeping GitHub Pages compatibility while allowing EC2 root deployment (`VITE_BASE_PATH=/`).
+* **Local Vite build (`delegate_to: localhost`):** Ansible builds `portfolio/dist/` locally and transfers only static production assets via `rsync`, avoiding installing Node.js on the production EC2 server.
+* **Configurable Vite `base` path:** [portfolio/vite.config.js](portfolio/vite.config.js) uses `process.env.VITE_BASE_PATH || '/WEB_PORTFOLIO/'`, keeping GitHub Pages compatibility while allowing EC2 root deployment (`VITE_BASE_PATH=/`).
 * **Nagios isolated on Apache port `8080`:** Nginx serves the portfolio on port `80`, while Nagios runs on Apache2 port `8080`. Stopping `nginx` during failure testing does **not** take down the Nagios dashboard.
 
 ---
@@ -33,33 +33,31 @@ AWS EC2 Ubuntu 24.04 LTS (provisioned by Terraform)
 
 ```text
 WEB_PORTFOLIO-main/
-├── .github/workflows/deploy.yml          # Existing GitHub Pages CI/CD workflow
+├── .github/workflows/deploy.yml          # GitHub Pages CI/CD workflow
 ├── terraform/                            # AWS Infrastructure as Code
-│   ├── providers.tf
-│   ├── variables.tf
-│   ├── main.tf
-│   ├── outputs.tf
+│   ├── main.tf                           # Providers, variables, EC2/SG/KeyPair, outputs
 │   └── terraform.tfvars.example
 ├── ansible/                              # Configuration management & deployment
 │   ├── ansible.cfg
-│   ├── inventory/hosts.ini.example
-│   ├── group_vars/all.yml.example
-│   ├── playbooks/
-│   │   ├── site.yml                      # Full end-to-end server, portfolio & Nagios setup
-│   │   ├── deploy-portfolio.yml          # Standalone portfolio build & deploy playbook
-│   │   └── configure-nagios.yml          # Standalone Nagios Core configuration playbook
-│   └── roles/
-│       ├── common/                       # System packages (curl, rsync, unzip)
-│       ├── nginx/                        # Nginx installation, SPA config, validation
-│       ├── portfolio/                    # Local Vite build & rsync deployment
-│       └── nagios/                       # Nagios Core 4, Apache2 port 8080, auth & checks
+│   ├── hosts.ini.example
+│   ├── vars.yml.example
+│   ├── site.yml                          # Unified playbook (tags: common, nginx, portfolio, nagios)
+│   └── nagios/
+│       ├── nagios4-vhost.conf.j2
+│       ├── nagios4-apache.conf.j2
+│       └── portfolio-monitoring.cfg.j2
 ├── portfolio/                            # React 19 + Vite 8 portfolio application
-│   ├── client/
-│   ├── kunalllGeneralCV.pdf
-│   ├── KunalSpecialisedCV.pdf
-│   └── README.md
-├── screenshots/                          # Evidence screenshots from live testing
-├── .gitignore                            # Excludes tfstate, tfvars, SSH keys, hosts.ini, all.yml
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js
+│   ├── public/
+│   └── src/
+├── Docs/                                 # Demo/file guide & presentation deck
+│   ├── GUIDE.md
+│   ├── PRESENTATION.md
+│   └── DevOps_Project_Presentation.pptx
+├── .gitignore                            # Excludes tfstate, tfvars, SSH keys, hosts.ini, vars.yml
+├── demo.sh                               # Helper script for AWS EC2, SSH, deploy & demo commands
 └── README.md
 ```
 
@@ -109,11 +107,11 @@ Save the Terraform outputs (`public_ip`, `portfolio_url`, `nagios_url`, `ansible
 Create your local inventory and variables files (both ignored by Git):
 ```bash
 cd ../ansible
-cp inventory/hosts.ini.example inventory/hosts.ini
-# Paste the ansible_inventory_line from `terraform output` into inventory/hosts.ini
+cp hosts.ini.example hosts.ini
+# Paste the ansible_inventory_line from `terraform output` into hosts.ini
 
-cp group_vars/all.yml.example group_vars/all.yml
-# Set a strong nagios_admin_password (>= 10 characters) in group_vars/all.yml
+cp vars.yml.example vars.yml
+# Set a strong nagios_admin_password (>= 10 characters) in vars.yml
 ```
 
 Verify SSH + Ansible connectivity:
@@ -127,26 +125,26 @@ ansible webservers -m ping
 
 Run the complete end-to-end playbook:
 ```bash
-ansible-playbook playbooks/site.yml
+ansible-playbook site.yml
 ```
 
-You can also run individual stages independently:
+You can also run individual stages using Ansible tags:
 * **Redeploy portfolio after frontend edits:**
   ```bash
-  ansible-playbook playbooks/deploy-portfolio.yml
+  ansible-playbook site.yml --tags portfolio
   ```
 * **Reapply Nagios configuration changes:**
   ```bash
-  ansible-playbook playbooks/configure-nagios.yml
+  ansible-playbook site.yml --tags nagios
   ```
 
-All playbooks are idempotent—running them repeatedly produces `changed=0` when no source or config changes exist.
+Running `site.yml` repeatedly is idempotent—it reports `changed=0` when no source or config changes exist.
 
 ---
 
 ## Monitoring Checks Configured in Nagios
 
-Nagios configuration is defined in [ansible/roles/nagios/templates/portfolio-monitoring.cfg.j2](ansible/roles/nagios/templates/portfolio-monitoring.cfg.j2) and validated with `nagios4 -v /etc/nagios4/nagios.cfg` before reloading:
+Nagios configuration is defined in [ansible/nagios/portfolio-monitoring.cfg.j2](ansible/nagios/portfolio-monitoring.cfg.j2) and validated with `nagios4 -v /etc/nagios4/nagios.cfg` before reloading:
 
 1. **Portfolio HTTP Availability (`check_portfolio_http`):** Uses `check_http` against port `80` (`/`) to verify HTTP `200 OK` and detect socket/connection errors or HTTP failures.
 2. **Portfolio Content Check (`check_portfolio_content`):** Uses `check_http -s "Kunal Mahore"` to verify the served HTML actually contains the portfolio title/author string rather than a blank or wrong page.
@@ -160,24 +158,20 @@ Nagios configuration is defined in [ansible/roles/nagios/templates/portfolio-mon
 
 ## Failure & Recovery Demonstration
 
+You can run the demo commands directly with `./demo.sh`:
+```bash
+./demo.sh urls       # Show Portfolio URL, Nagios URL, and SSH command
+./demo.sh outage     # Stop Nginx on EC2 via SSH (triggers CRITICAL alerts)
+./demo.sh recover    # Start Nginx on EC2 via SSH (recovers to OK)
+```
+
+Manual steps:
 1. Open the live portfolio at `http://<EC2_PUBLIC_IP>/` and Nagios dashboard at `http://<EC2_PUBLIC_IP>:8080/nagios4/` (log in as `nagiosadmin`).
 2. Confirm `Portfolio HTTP Availability`, `Portfolio Content Check`, and `Nginx Service` show **OK** (green).
-3. Stop Nginx on EC2:
-   ```bash
-   ssh -i ~/.ssh/id_ed25519 ubuntu@<EC2_PUBLIC_IP> "sudo systemctl stop nginx"
-   ```
+3. Stop Nginx on EC2: `./demo.sh outage` (or `ssh -i ~/.ssh/id_ed25519 ubuntu@<EC2_PUBLIC_IP> "sudo systemctl stop nginx"`).
 4. Wait 1–2 minutes and refresh Nagios **Services** → all three checks transition to **CRITICAL** (red).
-5. Restart Nginx on EC2:
-   ```bash
-   ssh -i ~/.ssh/id_ed25519 ubuntu@<EC2_PUBLIC_IP> "sudo systemctl start nginx"
-   ```
+5. Restart Nginx on EC2: `./demo.sh recover` (or `ssh -i ~/.ssh/id_ed25519 ubuntu@<EC2_PUBLIC_IP> "sudo systemctl start nginx"`).
 6. Wait 1–2 minutes and refresh Nagios **Services** → all three checks recover to **OK** (green).
-
-### Suggested Evidence Screenshots (`screenshots/`)
-* `screenshots/01-portfolio-live.png` — Portfolio running on EC2 via Nginx
-* `screenshots/02-nagios-all-ok.png` — Nagios Services showing `OK` baseline
-* `screenshots/03-nagios-failure-critical.png` — Nagios Services showing `CRITICAL` after stopping Nginx
-* `screenshots/04-nagios-recovered-ok.png` — Nagios Services recovered to `OK` after starting Nginx
 
 ---
 
@@ -186,7 +180,7 @@ Nagios configuration is defined in [ansible/roles/nagios/templates/portfolio-mon
 * **Restricted Firewall Rules:** SSH (`22`) and Nagios (`8080`) are restricted via Terraform Security Group strictly to `my_ip_cidr` (`/32`), with input validation rejecting `0.0.0.0/0`.
 * **Authenticated Nagios UI:** Enforces HTTP Basic Authentication (`use_authentication=1` + bcrypt-hashed `/etc/nagios4/htpasswd.users`).
 * **IMDSv2 Enforced:** EC2 metadata requires session tokens (`http_tokens = "required"`).
-* **No Committed Secrets:** `.gitignore` excludes `terraform.tfvars`, `*.tfstate*`, `*.pem`/`id_*`, `ansible/inventory/hosts.ini`, and `ansible/group_vars/all.yml`.
+* **No Committed Secrets:** `.gitignore` excludes `terraform.tfvars`, `*.tfstate*`, `*.pem`/`id_*`, `ansible/hosts.ini`, and `ansible/vars.yml`.
 
 ---
 
@@ -194,7 +188,7 @@ Nagios configuration is defined in [ansible/roles/nagios/templates/portfolio-mon
 
 This deployment minimizes AWS charges by using a single `t3.micro` EC2 instance, a `16 GB` `gp3` root EBS volume (`delete_on_termination = true`), and the Default VPC (no NAT Gateways or Load Balancers). Note that AWS charges **\$0.005/hour** for in-use public IPv4 addresses even on Free Tier accounts, plus standard `t3.micro` compute charges if outside Free Tier limits.
 
-When finished testing and capturing screenshots, tear down all AWS resources to stop charges:
+When finished testing, tear down all AWS resources to stop charges:
 ```bash
 cd terraform
 terraform destroy

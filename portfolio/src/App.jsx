@@ -14,9 +14,6 @@ import Achievements from './components/Achievements'
 import Experience from './components/Experience'
 import Hobbies from './components/Hobbies'
 import BackgroundDecorations from './components/BackgroundDecorations'
-import './App.css'
-
-const API_BASE = '/api'
 
 function App() {
   const [data, setData] = useState(getFallbackData())
@@ -158,12 +155,12 @@ function getFallbackData() {
       { id: 6, name: 'Python Programming', provider: 'HCL GUVI', status: 'COMPLETED' }
     ],
     certificates: [
-      { id: 1, name: 'Programming in C++: Hands-on Intro', issuer: 'Codio', date: 'Jun 2024', image: '/images/certs/original/orig_cpp.jpg', link: 'https://www.coursera.org/account/accomplishments/specialization/RS2TPKD8H4EE' },
-      { id: 2, name: 'Machine Learning with Python', issuer: 'freeCodeCamp', date: 'Feb 2024', image: '/images/certs/original/orig_ml.jpg', link: 'https://freecodecamp.org/certification/fcc75bee798-babb-44ef-adf8-19f0b3b1c137/machine-learning-with-python-v7' },
-      { id: 3, name: 'Python (Basic)', issuer: 'HackerRank', date: 'Feb 2024', image: '/images/certs/original/orig_python.jpg', link: 'https://www.hackerrank.com/certificates/af58d0ef97f2' },
-      { id: 4, name: 'Responsive Web Design', issuer: 'freeCodeCamp', date: 'Oct 2023', image: '/images/certs/original/orig_rwd.jpg', link: 'https://freecodecamp.org/certification/fcc75bee798-babb-44ef-adf8-19f0b3b1c137/responsive-web-design' },
-      { id: 5, name: 'TensorFlow Developer Bootcamp', issuer: 'Udemy', date: 'Jan 2024', image: '/images/certs/original/orig_tf.jpg', link: 'http://ude.my/UC-c727bf2f-4dad-45bb-a8bc-78de99bd22f5' },
-      { id: 6, name: 'Introduction to Generative AI', issuer: 'Google Cloud', date: 'Jan 2024', image: '/images/certs/original/orig_genai.jpg', link: 'https://coursera.org/verify/GS65HLEGUACK' }
+      { id: 1, name: 'Programming in C++: Hands-on Intro', issuer: 'Codio', date: 'Jun 2024', image: '/images/certs/orig_cpp.jpg', link: 'https://www.coursera.org/account/accomplishments/specialization/RS2TPKD8H4EE' },
+      { id: 2, name: 'Machine Learning with Python', issuer: 'freeCodeCamp', date: 'Feb 2024', image: '/images/certs/orig_ml.jpg', link: 'https://freecodecamp.org/certification/fcc75bee798-babb-44ef-adf8-19f0b3b1c137/machine-learning-with-python-v7' },
+      { id: 3, name: 'Python (Basic)', issuer: 'HackerRank', date: 'Feb 2024', image: '/images/certs/orig_python.jpg', link: 'https://www.hackerrank.com/certificates/af58d0ef97f2' },
+      { id: 4, name: 'Responsive Web Design', issuer: 'freeCodeCamp', date: 'Oct 2023', image: '/images/certs/orig_rwd.jpg', link: 'https://freecodecamp.org/certification/fcc75bee798-babb-44ef-adf8-19f0b3b1c137/responsive-web-design' },
+      { id: 5, name: 'TensorFlow Developer Bootcamp', issuer: 'Udemy', date: 'Jan 2024', image: '/images/certs/orig_tf.jpg', link: 'http://ude.my/UC-c727bf2f-4dad-45bb-a8bc-78de99bd22f5' },
+      { id: 6, name: 'Introduction to Generative AI', issuer: 'Google Cloud', date: 'Jan 2024', image: '/images/certs/orig_genai.jpg', link: 'https://coursera.org/verify/GS65HLEGUACK' }
     ],
     hobbies: {
       strava: { 

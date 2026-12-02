@@ -37,8 +37,8 @@ define service {
     host_name               portfolio-server
     service_description     Portfolio HTTP Availability
     check_command           check_portfolio_http!80!/
-    check_interval          1
-    retry_interval          1
+    check_interval          0.25
+    retry_interval          0.25
     max_check_attempts      2
 }
 
@@ -48,8 +48,8 @@ define service {
     host_name               portfolio-server
     service_description     Portfolio Content Check
     check_command           check_portfolio_content!80!/!{{ portfolio_expected_string }}
-    check_interval          1
-    retry_interval          1
+    check_interval          0.25
+    retry_interval          0.25
     max_check_attempts      2
 }
 
@@ -59,7 +59,7 @@ define service {
     host_name               portfolio-server
     service_description     Nginx Service
     check_command           check_nginx_procs
-    check_interval          1
-    retry_interval          1
+    check_interval          0.25
+    retry_interval          0.25
     max_check_attempts      2
 }

@@ -1,7 +1,0 @@
----
-- name: Phase 4 - Build locally and deploy React portfolio to EC2
-  hosts: webservers
-  become: true
-
-  roles:
-    - portfolio

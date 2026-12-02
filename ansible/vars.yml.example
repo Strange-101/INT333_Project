@@ -1,0 +1,7 @@
+# Copy this file to vars.yml and set a strong Nagios admin password:
+#   cp vars.yml.example vars.yml
+# NEVER commit vars.yml to Git.
+
+nagios_admin_user: nagiosadmin
+nagios_admin_password: "CHANGE_ME_STRONG_PASSWORD"
+nagios_port: 8080

@@ -1,9 +1,0 @@
----
-- name: Phase 5 - Install and configure Nagios Core
-  hosts: webservers
-  become: true
-  vars_files:
-    - ../group_vars/all.yml
-
-  roles:
-    - nagios

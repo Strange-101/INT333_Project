@@ -38,7 +38,7 @@
 | :--- | :--- | :--- |
 | **Cloud Compute** | AWS EC2 (`t3.micro`, Ubuntu 24.04) | Virtual server hosting web & monitoring |
 | **Infrastructure as Code** | Terraform (`hashicorp/aws`) | Provisions Key Pair, Security Group, EC2 |
-| **Configuration Management** | Ansible (`site.yml` + 4 roles) | Configures OS, Nginx, app deploy, Nagios |
+| **Configuration Management** | Ansible (`site.yml` with tags) | Configures OS, Nginx, app deploy, Nagios |
 | **Web Server** | Nginx (`:80`) | Serves optimized static `dist/` bundle |
 | **Monitoring & UI** | Nagios Core 4 + Apache2 (`:8080`) | Health checks + authenticated dashboard |
 
@@ -86,16 +86,16 @@
 
 ## Slide 6: Configuration Management & Deployment — Ansible (`ansible/`)
 
-Modular role-based design orchestrated by `playbooks/site.yml`:
+Tag-based unified playbook in `ansible/site.yml`:
 
-1. **`common` role:** Updates `apt` cache (`cache_valid_time: 3600`) and installs `curl`, `rsync`, `unzip`.
-2. **`nginx` role:** Installs Nginx, removes default site, deploys templated `portfolio.conf.j2` (SPA fallback + `/assets/` caching), validates with `nginx -t`, enables service at boot.
-3. **`portfolio` role (`deploy-portfolio.yml`):**
+1. **`common` tag:** Updates `apt` cache (`cache_valid_time: 3600`) and installs `curl`, `rsync`, `unzip`.
+2. **`nginx` tag:** Installs Nginx, removes default site, deploys inline virtual host config (SPA fallback + `/assets/` caching), validates with `nginx -t`, enables service at boot.
+3. **`portfolio` tag (`--tags portfolio`):**
    * Runs `npm ci` and `VITE_BASE_PATH=/ npm run build` locally.
-   * Syncs `dist/` → `/var/www/portfolio/` via `rsync` (`checksum: true`, `delete: true`, `www-data:www-data`).
-4. **`nagios` role (`configure-nagios.yml`):** Pre-configures Apache on `:8080`, installs Nagios 4 + plugins, sets bcrypt auth (`htpasswd`), validates `apache2ctl configtest` & `nagios4 -v`, and starts services.
+   * Syncs `portfolio/dist/` → `/var/www/portfolio/` via `rsync` (`checksum: true`, `delete: true`, `www-data:www-data`).
+4. **`nagios` tag (`--tags nagios`):** Pre-configures Apache on `:8080`, installs Nagios 4 + plugins, sets bcrypt auth (`htpasswd`), validates `apache2ctl configtest` & `nagios4 -v`, and starts services.
 
-* **Idempotency Proven:** Re-running `site.yml` or `deploy-portfolio.yml` without changes reports **`changed=0`**.
+* **Idempotency Proven:** Re-running `site.yml` without changes reports **`changed=0`**.
 
 ---
 
@@ -121,7 +121,7 @@ Configured in `portfolio-monitoring.cfg.j2` (`/etc/nagios4/conf.d/portfolio-moni
 * **Network Layer:** AWS Security Group locks SSH (`22`) & Nagios (`8080`) strictly to admin `/32` IP.
 * **Application Layer:** Nagios UI requires HTTP Basic Auth (`use_authentication=1` + bcrypt `htpasswd`, password >= 10 chars enforced by Ansible assertion).
 * **Instance Layer:** SSH key-only auth (`Ed25519`) and **IMDSv2** required.
-* **Repository Hygiene:** `.gitignore` blocks `terraform.tfvars`, `*.tfstate*`, `hosts.ini`, `all.yml`, and private keys.
+* **Repository Hygiene:** `.gitignore` blocks `terraform.tfvars`, `*.tfstate*`, `hosts.ini`, `vars.yml`, and private keys.
 
 ### Cost Control
 * Single `t3.micro` + `16 GB gp3` EBS + Default VPC (no NAT Gateways/ALBs).
@@ -151,7 +151,7 @@ Configured in `portfolio-monitoring.cfg.j2` (`/etc/nagios4/conf.d/portfolio-moni
 ## Slide 10: Key Takeaways & Future Scope
 
 ### What This Project Demonstrates
-* **Reproducible Infrastructure:** Complete destroy → recreate cycle verified end-to-end with `terraform apply` + `ansible-playbook playbooks/site.yml`.
+* **Reproducible Infrastructure:** Complete destroy → recreate cycle verified end-to-end with `terraform apply` + `ansible-playbook site.yml`.
 * **Zero Manual Server Configuration:** 100% automated via idempotent Ansible roles.
 * **Real Application-Level Monitoring:** Verifies live HTTP status, actual page content, and process health—not just ICMP ping.
 
